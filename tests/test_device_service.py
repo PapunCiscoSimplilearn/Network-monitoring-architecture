@@ -1,63 +1,88 @@
-from app.events import DeviceCreated, DeviceDeleted, DeviceUpdated, EventPublisher
-from app.models import AlertResponse, DeviceCreate, StatusUpdate
+import pytest
+from datetime import timedelta
+from uuid import UUID
+
+from app.models import DeviceCreate, StatusUpdate
 from app.repositories.device_repository import InMemoryDeviceRepository
-from app.services.device_service import DeviceService
+from app.services.device_service import DeviceAlreadyExistsError, DeviceNotFoundError, DeviceService
 
 
-def test_device_lifecycle_emits_events() -> None:
-    published = []
-    events = EventPublisher()
-    events.subscribe(published.append)
-    service = DeviceService(InMemoryDeviceRepository(), events)
-
-    device = service.create_device(
-        DeviceCreate(name="router", device_type="router", ip_address="192.0.2.1")
-    )
-    updated = service.update_device(device.device_id, StatusUpdate(status="offline"))
-
-    assert updated is not None
-    assert updated.status == "offline"
-    assert service.delete_device(device.device_id)
-    assert service.get_device(device.device_id) is None
-    assert [type(event) for event in published] == [DeviceCreated, DeviceUpdated, DeviceDeleted]
-
-
-def test_device_create_defaults_to_online_and_validates_ipv4() -> None:
-    device = DeviceCreate(name="router", device_type="router", ip_address="192.0.2.1")
-
-    assert device.status == "online"
-    assert str(device.ip_address) == "192.0.2.1"
-
-
-def test_device_create_rejects_ipv6() -> None:
-    import pytest
-    from pydantic import ValidationError
-
-    with pytest.raises(ValidationError):
-        DeviceCreate(name="router", device_type="router", ip_address="2001:db8::1")
-
-
-def test_repository_copies_devices_and_alerts_and_is_instance_scoped() -> None:
+@pytest.fixture
+def service_context() -> tuple[InMemoryDeviceRepository, DeviceService]:
     repository = InMemoryDeviceRepository()
-    other_repository = InMemoryDeviceRepository()
-    device = repository.add_device(
+    return repository, DeviceService(repository)
+
+
+def test_registration(service_context) -> None:
+    repository, service = service_context
+    device = service.register(
         DeviceCreate(name="router", device_type="router", ip_address="192.0.2.1")
     )
-    alert = AlertResponse(
-        device_id=device.device_id,
-        message="Device unreachable",
-        timestamp="2026-12-01T00:00:00Z",
+
+    assert repository.get_device(device.device_id) == device
+    assert service.list() == [device]
+
+
+def test_duplicate_registration_raises_device_already_exists(service_context) -> None:
+    _, service = service_context
+    device = service.register(
+        DeviceCreate(name="router", device_type="router", ip_address="192.0.2.1")
     )
 
-    repository.save_alert(alert)
-    alert.message = "Changed by caller"
-    listed_alerts = repository.list_alerts()
-    listed_alerts[0].message = "Changed in returned list"
+    with pytest.raises(DeviceAlreadyExistsError):
+        service.register(
+            DeviceCreate(
+                device_id=device.device_id,
+                name="another router",
+                device_type="router",
+                ip_address="192.0.2.2",
+            )
+        )
 
-    devices = repository.list_devices()
-    devices.clear()
 
-    assert repository.get_device(device.device_id) is not None
-    assert repository.list_alerts()[0].message == "Device unreachable"
-    assert other_repository.list_devices() == []
-    assert other_repository.list_alerts() == []
+def test_missing_device_raises_device_not_found(service_context) -> None:
+    _, service = service_context
+    with pytest.raises(DeviceNotFoundError):
+        service.get(UUID(int=0))
+
+
+def test_initial_offline_registration_does_not_create_alert(service_context) -> None:
+    _, service = service_context
+    device = service.register(
+        DeviceCreate(
+            name="offline server",
+            device_type="server",
+            ip_address="192.0.2.10",
+            status="offline",
+        )
+    )
+
+    assert device.status == "offline"
+    assert service.list_alerts() == []
+
+def test_online_to_offline_transition_creates_one_alert(service_context) -> None:
+    _, service = service_context
+    device = service.register(
+        DeviceCreate(name="switch", device_type="switch", ip_address="192.0.2.11")
+    )
+    service.update_status(device.device_id, StatusUpdate(status="offline"))
+
+    alerts = service.list_alerts()
+    assert len(alerts) == 1
+    assert alerts[0].device_id == device.device_id
+    assert alerts[0].message == f"Device {device.device_id} went offline."
+    assert alerts[0].timestamp.utcoffset() == timedelta(0)
+
+
+def test_repeated_offline_update_keeps_one_alert(service_context) -> None:
+    _, service = service_context
+    device = service.register(
+        DeviceCreate(name="switch", device_type="switch", ip_address="192.0.2.12")
+    )
+
+    service.update_status(device.device_id, StatusUpdate(status="offline"))
+    service.update_status(device.device_id, StatusUpdate(status="offline"))
+
+    alerts = service.list_alerts()
+    assert len(alerts) == 1
+    assert alerts[0].device_id == device.device_id

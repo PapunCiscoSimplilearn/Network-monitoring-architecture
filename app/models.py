@@ -8,6 +8,20 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class DeviceCreate(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "device_id": "550e8400-e29b-41d4-a716-446655440000",
+                    "name": "core-router",
+                    "device_type": "router",
+                    "ip_address": "192.0.2.10",
+                    "status": "online",
+                }
+            ]
+        }
+    )
+
     device_id: UUID = Field(default_factory=uuid4)
     name: str = Field(min_length=1, max_length=120)
     device_type: Literal["router", "switch", "server"]
@@ -37,6 +51,10 @@ class DeviceResponse(BaseModel):
 
 
 class StatusUpdate(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={"examples": [{"status": "offline"}]}
+    )
+
     status: Literal["online", "offline"]
 
 
@@ -44,3 +62,7 @@ class AlertResponse(BaseModel):
     device_id: UUID
     message: str
     timestamp: datetime
+
+
+class HealthResponse(BaseModel):
+    status: Literal["ok"]

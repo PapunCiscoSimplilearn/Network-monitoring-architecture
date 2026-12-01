@@ -1,9 +1,11 @@
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import TypeAlias
 from uuid import UUID
 
-from app.models import DeviceResponse
+from app.models import AlertResponse, DeviceResponse
+from app.repositories.device_repository import DeviceRepository
 
 
 @dataclass(frozen=True)
@@ -38,3 +40,14 @@ class EventPublisher:
 
 
 event_publisher = EventPublisher()
+
+
+def create_offline_alert(
+    repository: DeviceRepository, device_id: UUID
+) -> None:
+    alert = AlertResponse(
+        device_id=device_id,
+        message=f"Device {device_id} went offline.",
+        timestamp=datetime.now(timezone.utc),
+    )
+    repository.save_alert(alert)
