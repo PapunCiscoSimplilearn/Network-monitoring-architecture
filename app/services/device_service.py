@@ -10,8 +10,14 @@ from app.events import (
     create_offline_alert,
     event_publisher,
 )
-from app.models import AlertResponse, DeviceCreate, DeviceResponse, StatusUpdate
-from app.repositories.device_repository import DeviceRepository
+from app.models import (
+    AlertResponse,
+    DeviceCreate,
+    DeviceResponse,
+    DeviceSummaryResponse,
+    StatusUpdate,
+)
+from app.repositories.contracts import DeviceRepository
 
 
 class DeviceAlreadyExistsError(Exception):
@@ -41,6 +47,22 @@ class DeviceService:
     def list(self) -> list[DeviceResponse]:
         return self._repository.list_devices()
 
+    def get_device_summary(self) -> DeviceSummaryResponse:
+        devices = self._repository.list_devices()
+        status_counts = {"online": 0, "offline": 0}
+        device_types = set()
+
+        for device in devices:
+            status_counts[device.status] += 1
+            device_types.add(device.device_type)
+
+        return DeviceSummaryResponse(
+            total_devices=len(devices),
+            online_count=status_counts["online"],
+            offline_count=status_counts["offline"],
+            device_types=sorted(device_types),
+        )
+
     def list_alerts(self) -> list[AlertResponse]:
         return self._repository.list_alerts()
 
@@ -49,6 +71,9 @@ class DeviceService:
         if device is None:
             raise DeviceNotFoundError(f"Device {device_id} was not found")
         return device
+
+    def get_device(self, device_id: UUID) -> DeviceResponse:
+        return self.get(device_id)
 
     def update_status(
         self, device_id: UUID, payload: StatusUpdate

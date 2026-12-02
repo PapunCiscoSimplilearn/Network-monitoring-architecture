@@ -5,7 +5,7 @@ from typing import TypeAlias
 from uuid import UUID
 
 from app.models import AlertResponse, DeviceResponse
-from app.repositories.device_repository import DeviceRepository
+from app.repositories.contracts import DeviceRepository
 
 
 @dataclass(frozen=True)

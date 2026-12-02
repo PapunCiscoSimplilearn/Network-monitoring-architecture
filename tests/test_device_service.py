@@ -2,12 +2,12 @@ import pytest
 from datetime import timedelta
 from uuid import UUID
 
-from app.models import DeviceCreate, StatusUpdate
+from app.models import DeviceCreate, DeviceSummaryResponse, StatusUpdate
 from app.repositories.device_repository import InMemoryDeviceRepository
 from app.services.device_service import DeviceAlreadyExistsError, DeviceNotFoundError, DeviceService
 
 
-@pytest.fixture
+@pytest.fixture(scope="function")
 def service_context() -> tuple[InMemoryDeviceRepository, DeviceService]:
     repository = InMemoryDeviceRepository()
     return repository, DeviceService(repository)
@@ -21,6 +21,42 @@ def test_registration(service_context) -> None:
 
     assert repository.get_device(device.device_id) == device
     assert service.list() == [device]
+
+
+def test_empty_device_summary(service_context) -> None:
+    _, service = service_context
+
+    assert service.get_device_summary() == DeviceSummaryResponse(
+        total_devices=0,
+        online_count=0,
+        offline_count=0,
+        device_types=[],
+    )
+
+
+def test_device_summary_counts_and_sorts_device_types(service_context) -> None:
+    _, service = service_context
+    for name, device_type, status, ip_address in [
+        ("router", "router", "online", "192.0.2.21"),
+        ("switch", "switch", "offline", "192.0.2.22"),
+        ("server", "server", "online", "192.0.2.23"),
+        ("second router", "router", "offline", "192.0.2.24"),
+    ]:
+        service.register(
+            DeviceCreate(
+                name=name,
+                device_type=device_type,
+                status=status,
+                ip_address=ip_address,
+            )
+        )
+
+    assert service.get_device_summary() == DeviceSummaryResponse(
+        total_devices=4,
+        online_count=2,
+        offline_count=2,
+        device_types=["router", "server", "switch"],
+    )
 
 
 def test_duplicate_registration_raises_device_already_exists(service_context) -> None:
@@ -42,8 +78,9 @@ def test_duplicate_registration_raises_device_already_exists(service_context) ->
 
 def test_missing_device_raises_device_not_found(service_context) -> None:
     _, service = service_context
-    with pytest.raises(DeviceNotFoundError):
-        service.get(UUID(int=0))
+    for lookup in (service.get, service.get_device):
+        with pytest.raises(DeviceNotFoundError):
+            lookup(UUID(int=0))
 
 
 def test_initial_offline_registration_does_not_create_alert(service_context) -> None:

@@ -1,6 +1,6 @@
 # Capstone Hands-on 1: NetPulse - Network Monitoring Architecture output
 
-NetPulse is a FastAPI modular monolith for registering network devices, tracking their reported status, and recording offline alerts. Devices and alerts are stored in memory and are lost when the process restarts; no database is configured.
+NetPulse is a FastAPI modular monolith for registering network devices, tracking their reported status, and recording offline alerts. Devices and alerts are stored in memory, so restarting Uvicorn clears them; no database is configured. Probe results are simulated and do not change device state.
 
 ## Swagger UI Output
 
@@ -70,6 +70,8 @@ In Swagger UI, expand an operation, select **Try it out**, provide any required 
 | `GET` | `/devices` | List registered devices. |
 | `GET` | `/devices/{device_id}` | Get a device by UUID. |
 | `PATCH` | `/devices/{device_id}/status` | Update a device's status. |
+| `GET` | `/devices/summary` | Return device counts and sorted unique device types. |
+| `GET` | `/devices/{device_id}/probe` | Return simulated reachability for a device. |
 | `GET` | `/alerts` | List recorded offline alerts. |
 | `GET` | `/health` | Check API health. |
 

@@ -1,13 +1,10 @@
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, status
 
-from app.models import DeviceCreate, DeviceResponse, StatusUpdate
+from app.models import DeviceCreate, DeviceResponse, DeviceSummaryResponse, StatusUpdate
 from app.dependencies import device_service
-from app.services.device_service import (
-    DeviceAlreadyExistsError,
-    DeviceNotFoundError,
-)
+from app.services.probe import simulate_device_probe
 
 router = APIRouter(prefix="/devices", tags=["devices"])
 
@@ -23,15 +20,17 @@ router = APIRouter(prefix="/devices", tags=["devices"])
     },
 )
 def create_device(payload: DeviceCreate) -> DeviceResponse:
-    try:
-        return device_service.register(payload)
-    except DeviceAlreadyExistsError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return device_service.register(payload)
 
 
 @router.get("", response_model=list[DeviceResponse])
 def list_devices() -> list[DeviceResponse]:
     return device_service.list()
+
+
+@router.get("/summary", response_model=DeviceSummaryResponse)
+def get_device_summary() -> DeviceSummaryResponse:
+    return device_service.get_device_summary()
 
 
 @router.get(
@@ -40,10 +39,13 @@ def list_devices() -> list[DeviceResponse]:
     responses={status.HTTP_404_NOT_FOUND: {"description": "Device not found."}},
 )
 def get_device(device_id: UUID) -> DeviceResponse:
-    try:
-        return device_service.get(device_id)
-    except DeviceNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return device_service.get(device_id)
+
+
+@router.get("/{device_id}/probe")
+async def probe_device(device_id: UUID) -> dict[str, str | bool]:
+    device_service.get_device(device_id)
+    return await simulate_device_probe(str(device_id))
 
 
 @router.patch(
@@ -52,8 +54,5 @@ def get_device(device_id: UUID) -> DeviceResponse:
     responses={status.HTTP_404_NOT_FOUND: {"description": "Device not found."}},
 )
 def update_device(device_id: UUID, payload: StatusUpdate) -> DeviceResponse:
-    try:
-        return device_service.update_status(device_id, payload)
-    except DeviceNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return device_service.update_status(device_id, payload)
 

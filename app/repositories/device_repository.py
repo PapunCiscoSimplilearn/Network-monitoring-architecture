@@ -1,29 +1,10 @@
 from copy import deepcopy
-from typing import Protocol
 from uuid import UUID
 
 from app.models import AlertResponse, DeviceCreate, DeviceResponse, StatusUpdate
 
 
-class DeviceRepository(Protocol):
-    def add_device(self, payload: DeviceCreate) -> DeviceResponse: ...
-
-    def list_devices(self) -> list[DeviceResponse]: ...
-
-    def get_device(self, device_id: UUID) -> DeviceResponse | None: ...
-
-    def update_status(
-        self, device_id: UUID, payload: StatusUpdate
-    ) -> DeviceResponse | None: ...
-
-    def save_alert(self, alert: AlertResponse) -> AlertResponse: ...
-
-    def list_alerts(self) -> list[AlertResponse]: ...
-
-    def delete(self, device_id: UUID) -> bool: ...
-
-
-class InMemoryDeviceRepository(DeviceRepository):
+class InMemoryDeviceRepository:
     def __init__(self) -> None:
         self._devices: dict[UUID, DeviceResponse] = {}
         self._alerts: list[AlertResponse] = []
