@@ -24,3 +24,5 @@ dist/
 !.env.example
 
 netpulse.db*
+/.vscode/settings.json
+/.vscode/
