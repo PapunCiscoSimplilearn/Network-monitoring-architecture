@@ -1,6 +1,6 @@
 # Capstone Hands-on 1: NetPulse - Network Monitoring Architecture output
 
-NetPulse is a FastAPI modular monolith for registering network devices, tracking their reported status, and recording offline alerts. Devices and alerts are stored in memory, so restarting Uvicorn clears them; no database is configured. Probe results are simulated and do not change device state.
+NetPulse is a FastAPI modular monolith for registering network devices, tracking their reported status, and recording offline alerts. Device and alert records are stored in SQLite at `./netpulse.db` and persist across Uvicorn restarts. Probe results are simulated and do not change device state.
 
 ## Swagger UI Output
 
@@ -64,7 +64,7 @@ The probe does not contact a network device, update saved status, or generate al
 
 ### Service and Error Handling
 
-The repository interface is defined by the `DeviceRepository` protocol in `app/repositories/contracts.py`; `InMemoryDeviceRepository` keeps dictionary/list storage. `DeviceService` raises domain errors, which app-level handlers map to HTTP 409 for duplicate IDs and HTTP 404 for missing devices. FastAPI/Pydantic request validation continues to return HTTP 422.
+The repository interface is defined by the `DeviceRepository` protocol in `app/repositories/contracts.py`; `SQLAlchemyDeviceRepository` uses SQLite at runtime, while `InMemoryDeviceRepository` remains available for isolated tests. `DeviceService` raises domain errors, which app-level handlers map to HTTP 409 for duplicate IDs and HTTP 404 for missing devices. FastAPI/Pydantic request validation continues to return HTTP 422.
 
 Run the async example from the project root to compare sequential and concurrent simulated probes:
 
@@ -89,6 +89,8 @@ uvicorn app.main:app --reload
 ```
 
 The API base URL is `http://127.0.0.1:8000`; open Swagger UI at [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs). The OpenAPI schema is available at `http://127.0.0.1:8000/openapi.json`. Stop the server with `Ctrl+C`.
+
+Uvicorn is the ASGI server, and FastAPI is the ASGI application. ASGI supports async endpoints such as the simulated probe. The probe currently performs a synchronous SQLAlchemy lookup before awaiting its simulation; this small-lab trade-off can briefly block the event loop. For production async endpoints, move blocking database work to a worker thread or use async SQLAlchemy. Older WSGI applications use a synchronous request/response interface and do not provide ASGI's native async event-loop model.
 
 In Swagger UI, expand an operation, select **Try it out**, provide any required values, and select **Execute** to see its response.
 
@@ -141,7 +143,7 @@ The response contains the device UUID, an offline message, and a UTC timestamp. 
 - `app/routes/` defines HTTP endpoints for devices, alerts, and health.
 - `app/models.py` defines and validates request and response models.
 - `app/services/device_service.py` implements device operations and alert creation.
-- `app/repositories/device_repository.py` provides the in-memory repository.
+- `app/repositories/` defines the repository contract, SQLite implementation, and in-memory test implementation.
 - `app/events.py` defines and publishes device events.
 - `tests/` contains service-level tests.
 
