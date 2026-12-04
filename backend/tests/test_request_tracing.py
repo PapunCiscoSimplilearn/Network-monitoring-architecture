@@ -15,6 +15,7 @@ from sqlalchemy.orm import sessionmaker
 from structlog.stdlib import ProcessorFormatter
 
 from app.db import models as _models
+from app.auth import get_current_user
 from app.db.database import Base, get_session
 from app.logging_config import configure_logging
 from app.main import app
@@ -47,12 +48,16 @@ def client(tmp_path):
     original_lifespan = app.router.lifespan_context
     app.router.lifespan_context = isolated_lifespan
     app.dependency_overrides[get_session] = override_get_session
+    app.dependency_overrides[get_current_user] = lambda: _models.UserRow(
+        username="test-admin", hashed_password="unused", role="admin", is_active=True
+    )
     configure_logging()
     try:
         with TestClient(app) as test_client:
             yield test_client
     finally:
         app.dependency_overrides.pop(get_session, None)
+        app.dependency_overrides.pop(get_current_user, None)
         app.router.lifespan_context = original_lifespan
         engine.dispose()
 

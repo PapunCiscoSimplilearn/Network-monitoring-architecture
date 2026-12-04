@@ -4,7 +4,7 @@ NetPulse is a FastAPI modular monolith for registering network devices, tracking
 
 ## Swagger UI Output
 
-Each operation below was executed separately in Swagger UI with the server running on port 8765. The setup below uses the default port 8000. The screenshots use device ID `550e8400-e29b-41d4-a716-446655440001`; the lists also contain data from an earlier test.
+Each operation below was executed separately in Swagger UI with the server running on port 8765. The current setup below uses port 8001. The screenshots use device ID `550e8400-e29b-41d4-a716-446655440001`; the lists also contain data from an earlier test.
 
 ### 1. Register a Device: `POST /devices`
 
@@ -125,10 +125,10 @@ python -m pytest -q
 Start the backend in Terminal 1 from `backend/`:
 
 ```bash
-python -m uvicorn app.main:app --reload
+python -m uvicorn app.main:app --reload --port 8001
 ```
 
-The API base URL is `http://127.0.0.1:8000`; open Swagger UI at [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs). The OpenAPI schema is available at `http://127.0.0.1:8000/openapi.json`. SQLite is stored in `backend/netpulse.db`. Stop the API with `Ctrl+C`.
+The API base URL is `http://127.0.0.1:8001`; open Swagger UI at [http://127.0.0.1:8001/docs](http://127.0.0.1:8001/docs). The OpenAPI schema is available at `http://127.0.0.1:8001/openapi.json`. SQLite is stored in `backend/netpulse.db`. Stop the API with `Ctrl+C`. Since Hands-on 9, inventory, alerts and analytics require authentication; see the security section below.
 
 Start the React dashboard in Terminal 2 from the project root:
 
@@ -139,7 +139,7 @@ npm run build
 npm run dev
 ```
 
-Open the Vite URL shown in the terminal, usually `http://localhost:5173/`. Vite proxies `/devices`, `/alerts`, and `/health` to FastAPI on port 8000.
+Open the Vite URL shown in the terminal, usually `http://localhost:5173/`. Vite proxies `/auth`, `/devices`, `/alerts`, `/analytics`, and `/health` to FastAPI on port 8001.
 
 Uvicorn is the ASGI server, and FastAPI is the ASGI application. ASGI supports async endpoints such as the simulated probe. The probe currently performs a synchronous SQLAlchemy lookup before awaiting its simulation; this small-lab trade-off can briefly block the event loop. For production async endpoints, move blocking database work to a worker thread or use async SQLAlchemy. Older WSGI applications use a synchronous request/response interface and do not provide ASGI's native async event-loop model.
 
@@ -147,8 +147,12 @@ In Swagger UI, expand an operation, select **Try it out**, provide any required 
 
 ## API Endpoints
 
+Health and login are public. The device, alert and analytics routes require a Bearer token; device writes require an admin account.
+
 | Method | Path | Description |
 | --- | --- | --- |
+| `POST` | `/auth/login` | Exchange a username and password for a Bearer access token. |
+| `GET` | `/auth/me` | Return the authenticated user's profile. |
 | `POST` | `/devices` | Register a device; returns HTTP 201. |
 | `GET` | `/devices` | List devices with optional status, type, search, and pagination filters. |
 | `GET` | `/devices/{device_id}` | Get a device by UUID. |
@@ -168,7 +172,7 @@ An alert is recorded when a device changes from `online` to `offline`. Registeri
 
 ![Hands-on 4 Swagger UI showing the current NetPulse API endpoints](images/Capstone-Hands-on-4-output/swagger_endpoints.png)
 
-Start the API from the `backend/` directory with `python -m uvicorn app.main:app --reload`. Application events are emitted as one JSON object per line; Uvicorn startup and access messages remain in Uvicorn's normal format. Events include `event`, `level`, and an ISO-8601 `timestamp`. HTTP requests also include a `request_id`, and responses return the same value in the `X-Request-ID` header. Safe client IDs containing 1-64 letters, numbers, underscores, or hyphens are accepted; missing or invalid values are replaced with a generated ID.
+Start the API from the `backend/` directory with `python -m uvicorn app.main:app --reload --port 8001`. Application events are emitted as one JSON object per line; Uvicorn startup and access messages remain in Uvicorn's normal format. Events include `event`, `level`, and an ISO-8601 `timestamp`. HTTP requests also include a `request_id`, and responses return the same value in the `X-Request-ID` header. Safe client IDs containing 1-64 letters, numbers, underscores, or hyphens are accepted; missing or invalid values are replaced with a generated ID.
 
 `request_id` correlates activity from one HTTP request. `device_id` identifies a persisted NetPulse device and can appear across many requests. Registration, status changes, and offline-alert creation are logged with the device ID; request completion includes the method, route path, HTTP status, and elapsed milliseconds. Domain 404/409 errors produce a warning, and unexpected failures produce an error with the exception type and stack frames.
 
@@ -188,7 +192,7 @@ The `backend/` directory contains the FastAPI application, tests, examples, seed
 
 The dashboard supports registering devices through `POST /devices` and searching/filtering the inventory through `GET /devices`. Device IDs are optional; when omitted, the API generates a UUID. Names are required, device types are `router`, `switch`, or `server`, addresses must be IPv4, and status defaults to `online`. Duplicate IDs return HTTP 409 and invalid input returns HTTP 422.
 
-Search, status, and device-type controls send query parameters to the API and can be combined. The summary cards continue to use the full-inventory response from `GET /devices/summary`, regardless of active filters. No pagination controls or device status editing are provided in this dashboard level.
+Search, status, and device-type controls send query parameters to the API and can be combined. The summary cards continue to use the full-inventory response from `GET /devices/summary`, regardless of active filters. This dashboard has no pagination controls; admin users can edit device status, while viewer accounts have read-only access.
 
 ![NetPulse Add Device form showing device name, optional UUID, type, status, and IPv4 fields](images/Capstone-Hands-on-6-output/add_device_form.png)
 
@@ -218,12 +222,42 @@ The [live `GET /analytics/devices` response](images/Capstone-Hands-on-7-output/a
 
 ![NetPulse analytics dashboard with device distribution, repeated alert, and latest alerts](images/Capstone-Hands-on-7-output/dashboard_analytics.png)
 
-## Example Workflow
+## Hands-on 8: Django Fundamentals and Admin
 
-With the server running on its default port, register a device:
+The [Django Fundamentals & Admin project](Django_Fundamentals_%26_Admin/README.md) is an independent Django implementation of the NetPulse device inventory. It uses its own SQLite database, Django Admin for device CRUD, and server-rendered templates for a dashboard and searchable, filterable inventory. Device status is maintained manually, not detected by live probes.
+
+The `seed_devices` management command adds 15 sample devices without changing existing records. On a fresh database, the dashboard shows 15 devices, 11 online, 4 offline, and 5 locations. See the project README for setup, interactive superuser creation, migrations, seeding, and tests.
+
+![Django Admin showing Devices with Add and Change actions](images/Capstone-Hands-on-8-output/admin.png)
+
+## Hands-on 9: Authentication and Secure Coding
+
+The FastAPI and React application now uses Argon2 password hashes and 30-minute signed JWTs. Password hashing protects stored passwords; token signing lets the server detect altered tokens. Admins can read, register, and update devices; viewers can read but receive HTTP 403 for writes. Missing, invalid, expired, inactive-user, or deleted-user credentials receive HTTP 401. Health, login and local API docs remain public.
+
+Before creating demo accounts, create `backend/.env` locally using [backend/.env.example](backend/.env.example) as a template. Set `DEMO_ADMIN_PASSWORD` and `DEMO_VIEWER_PASSWORD` to your own passwords of at least 12 characters. Do not put passwords in chat, screenshots, or Git. Then, from `backend/`:
 
 ```bash
-curl -X POST http://127.0.0.1:8000/devices \
+python -m scripts.seed_users
+python -m scripts.seed_users
+python -m pytest -q
+python -m uvicorn app.main:app --reload --port 8001
+```
+
+The accounts are named `admin` and `viewer`. The command inserts only missing users and never changes existing accounts; a second run reports zero created. If those names already exist, inspect their roles and active status locally rather than assuming they were replaced. The API generates an ignored `.jwt_secret` on first startup when no `JWT_SECRET_KEY` is configured; set a strong key in your local environment for a stable, explicitly managed secret. Restart the API after changing configuration.
+
+In the current local database, the first seed run created two users and the second created none. The existing 20 devices and 8 alerts remain unchanged. Live checks confirmed both login profiles, anonymous access returning 401, and viewer writes returning 403; admin writes were verified using isolated tests.
+
+Start the frontend from `frontend/` with `npm run dev`, then sign in at `http://127.0.0.1:5173/`. The token and profile live only in browser memory, so logout or refresh requires another login. Test registration and status changes only with isolated test data. Review [SECURITY_ASSESSMENT.md](SECURITY_ASSESSMENT.md) for verified controls, pending checks and deployment limitations.
+
+![NetPulse secure login screen](images/Capstone-Hands-on-9-output/login.png)
+
+## Example Workflow
+
+With an admin token held privately in `NETPULSE_TOKEN`, register a device against an isolated test database:
+
+```bash
+curl -X POST http://127.0.0.1:8001/devices \
+	-H "Authorization: Bearer $NETPULSE_TOKEN" \
 	-H 'Content-Type: application/json' \
 	-d '{"device_id":"550e8400-e29b-41d4-a716-446655440000","name":"core-router","device_type":"router","ip_address":"192.0.2.10","status":"online"}'
 ```
@@ -231,7 +265,8 @@ curl -X POST http://127.0.0.1:8000/devices \
 Set it offline:
 
 ```bash
-curl -X PATCH http://127.0.0.1:8000/devices/550e8400-e29b-41d4-a716-446655440000/status \
+curl -X PATCH http://127.0.0.1:8001/devices/550e8400-e29b-41d4-a716-446655440000/status \
+	-H "Authorization: Bearer $NETPULSE_TOKEN" \
 	-H 'Content-Type: application/json' \
 	-d '{"status":"offline"}'
 ```
@@ -239,7 +274,7 @@ curl -X PATCH http://127.0.0.1:8000/devices/550e8400-e29b-41d4-a716-446655440000
 List the resulting alerts:
 
 ```bash
-curl http://127.0.0.1:8000/alerts
+curl -H "Authorization: Bearer $NETPULSE_TOKEN" http://127.0.0.1:8001/alerts
 ```
 
 The response contains the device UUID, an offline message, and a UTC timestamp. Use a different UUID or restart the server before repeating the registration example.

@@ -1,10 +1,11 @@
 from uuid import UUID
 from typing import Literal
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Depends, Query, status
 import structlog
 
 from app.dependencies import DeviceServiceDependency
+from app.auth import require_admin
 from app.models import DeviceCreate, DeviceResponse, DeviceSummaryResponse, StatusUpdate
 from app.services.probe import simulate_device_probe
 
@@ -16,6 +17,7 @@ logger = structlog.get_logger("netpulse")
     "",
     response_model=DeviceResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_admin)],
     responses={
         status.HTTP_409_CONFLICT: {
             "description": "A device with this ID already exists."
@@ -81,6 +83,7 @@ async def probe_device(
 @router.patch(
     "/{device_id}/status",
     response_model=DeviceResponse,
+    dependencies=[Depends(require_admin)],
     responses={status.HTTP_404_NOT_FOUND: {"description": "Device not found."}},
 )
 def update_device(

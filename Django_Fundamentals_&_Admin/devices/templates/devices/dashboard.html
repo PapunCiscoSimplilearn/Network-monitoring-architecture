@@ -1,0 +1,17 @@
+{% extends 'devices/base.html' %}
+{% block title %}Overview | NetPulse{% endblock %}
+{% block overview_active %}active{% endblock %}
+{% block content %}
+<div class="page-heading">
+    <div><p class="eyebrow">NETWORK OPERATIONS <span>/</span> OVERVIEW</p><h1>Network overview</h1><p class="subtitle">A snapshot of your device inventory.</p></div>
+    <a class="button primary" href="{% url 'admin:devices_device_add' %}"><span aria-hidden="true">+</span> Add device</a>
+</div>
+<div class="section-heading"><div><p class="eyebrow">AT A GLANCE</p><h2>Inventory summary</h2></div><span class="live-label"><i></i> Current records</span></div>
+<section class="metrics" aria-label="Device summary">
+    <article class="metric"><div class="metric-label">Total devices <span class="metric-icon blue">#</span></div><strong>{{ counts.total }}</strong><p>All registered devices</p></article>
+    <article class="metric"><div class="metric-label">Online <span class="metric-icon green">&#8599;</span></div><strong>{{ counts.online }}</strong><p>Devices marked online</p></article>
+    <article class="metric"><div class="metric-label">Offline <span class="metric-icon red">&#8595;</span></div><strong>{{ counts.offline }}</strong><p>Devices marked offline</p></article>
+    <article class="metric"><div class="metric-label">Locations <span class="metric-icon gold">&#9678;</span></div><strong>{{ counts.locations }}</strong><p>Distinct sites</p></article>
+</section>
+<section class="overview-row"><div><p class="eyebrow">DEVICE INVENTORY</p><h2>Your network, in one place.</h2><p>View and find devices across your registered locations.</p></div><a class="button secondary" href="{% url 'devices:device_list' %}">View inventory <span aria-hidden="true">&#8594;</span></a></section>
+{% endblock %}

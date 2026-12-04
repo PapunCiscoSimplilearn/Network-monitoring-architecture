@@ -1,5 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react'
-import { createDevice, getDeviceAnalytics, getDeviceSummary, getDevices } from './api/netpulse'
+import { createDevice, getDeviceAnalytics, getDeviceSummary, getDevices, updateDeviceStatus } from './api/netpulse'
+import { useAuth } from './AuthContext'
+import { LoginPage } from './components/LoginPage'
 import { AddDeviceDialog } from './components/AddDeviceDialog'
 import { AlertAnalyticsPanel } from './components/AlertAnalyticsPanel'
 import { DashboardHeader } from './components/DashboardHeader'
@@ -11,6 +13,12 @@ import type { Device, DeviceAnalytics, DeviceFormValues, DeviceStatus, DeviceSum
 import './App.css'
 
 function App() {
+  const { user } = useAuth()
+  return user ? <Dashboard /> : <LoginPage />
+}
+
+function Dashboard() {
+  const { user } = useAuth()
   const [devices, setDevices] = useState<Device[]>([])
   const [summary, setSummary] = useState<DeviceSummary | null>(null)
   const [analytics, setAnalytics] = useState<DeviceAnalytics | null>(null)
@@ -29,6 +37,8 @@ function App() {
   const [formError, setFormError] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
   const [formValues, setFormValues] = useState<DeviceFormValues>(EMPTY_DEVICE_FORM)
+  const [updatingId, setUpdatingId] = useState<string | null>(null)
+  const [updateError, setUpdateError] = useState('')
 
   useEffect(() => {
     const controller = new AbortController()
@@ -116,6 +126,19 @@ function App() {
     setRefreshKey((key) => key + 1)
   }
 
+  async function handleStatusChange(device: Device, status: DeviceStatus) {
+    setUpdatingId(device.device_id)
+    setUpdateError('')
+    try {
+      await updateDeviceStatus(device.device_id, status)
+      setRefreshKey((key) => key + 1)
+    } catch (error) {
+      setUpdateError(error instanceof Error ? error.message : 'Unable to update device status.')
+    } finally {
+      setUpdatingId(null)
+    }
+  }
+
   function clearFilters() {
     setSearch('')
     setStatusFilter('all')
@@ -162,6 +185,10 @@ function App() {
           onTypeChange={setTypeFilter}
           onClearFilters={clearFilters}
           onRetry={refresh}
+          canEdit={user?.role === 'admin'}
+          updatingId={updatingId}
+          updateError={updateError}
+          onUpdateStatus={handleStatusChange}
         />
       </DashboardHeader>
       <footer className="page-footer">

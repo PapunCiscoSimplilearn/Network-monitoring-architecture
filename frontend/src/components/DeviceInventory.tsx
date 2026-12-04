@@ -14,6 +14,10 @@ interface DeviceInventoryProps {
   onTypeChange: (value: DeviceType | 'all') => void
   onClearFilters: () => void
   onRetry: () => void
+  canEdit: boolean
+  updatingId: string | null
+  updateError: string
+  onUpdateStatus: (device: Device, status: DeviceStatus) => void
 }
 
 export function DeviceInventory({
@@ -29,6 +33,10 @@ export function DeviceInventory({
   onTypeChange,
   onClearFilters,
   onRetry,
+  canEdit,
+  updatingId,
+  updateError,
+  onUpdateStatus,
 }: DeviceInventoryProps) {
   const hasActiveFilters = Boolean(search.trim()) || statusFilter !== 'all' || typeFilter !== 'all'
   const numberFormat = new Intl.NumberFormat()
@@ -87,6 +95,7 @@ export function DeviceInventory({
       </div>
 
       {summaryError && <p className="summary-error" role="status">Device totals could not be refreshed.</p>}
+      {updateError && <p className="summary-error" role="alert">{updateError}</p>}
 
       {loadState === 'error' ? (
         <div className="state-panel state-panel--error" role="alert">
@@ -143,6 +152,7 @@ export function DeviceInventory({
                       <span className="status-pill__dot" aria-hidden="true" />
                       {device.status}
                     </span>
+                    {canEdit && <select className="status-editor" aria-label={`Change status for ${device.name}`} value={device.status} disabled={updatingId !== null} onChange={(event) => onUpdateStatus(device, event.target.value as DeviceStatus)}><option value="online">Online</option><option value="offline">Offline</option></select>}
                   </td>
                 </tr>
               ))}

@@ -22,6 +22,7 @@ dist/
 .env
 .env.*
 !.env.example
+.jwt_secret
 
 netpulse.db*
 node_modules/

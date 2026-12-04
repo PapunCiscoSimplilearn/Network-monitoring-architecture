@@ -3,7 +3,9 @@ import {
   Plus,
   RefreshCw,
   X,
+  LogOut,
 } from 'lucide-react'
+import { useAuth } from '../AuthContext'
 import type { LoadState } from '../types'
 import type { ReactNode } from 'react'
 
@@ -28,6 +30,7 @@ export function DashboardHeader({
   onAddDevice,
   onDismissSuccess,
 }: DashboardHeaderProps) {
+  const { user, logout } = useAuth()
   const updatedLabel = lastUpdated
     ? new Intl.DateTimeFormat(undefined, {
         hour: 'numeric',
@@ -46,7 +49,7 @@ export function DashboardHeader({
           <span className="brand-divider" aria-hidden="true" />
           <span className="brand-section">Operations</span>
         </div>
-        <div className={`topbar-status topbar-status--${apiState}`} role="status" aria-live="polite">
+        <div className="account-controls"><div className={`topbar-status topbar-status--${apiState}`} role="status" aria-live="polite">
           <span className="service-dot" aria-hidden="true" />
           <span>
             {apiState === 'ready'
@@ -55,7 +58,7 @@ export function DashboardHeader({
                 ? 'API unavailable'
                 : 'Connecting to API'}
           </span>
-        </div>
+        </div><span className="account-name">{user?.username} <span>{user?.role}</span></span><button className="logout-button" type="button" onClick={logout}><LogOut size={15} /> Logout</button></div>
       </header>
 
       <main className="main-content">
@@ -89,10 +92,10 @@ export function DashboardHeader({
                 <RefreshCw size={17} aria-hidden="true" />
               </button>
             </div>
-            <button className="primary-button" type="button" onClick={onAddDevice}>
+            {user?.role === 'admin' && <button className="primary-button" type="button" onClick={onAddDevice}>
               <Plus size={17} aria-hidden="true" />
               Add Device
-            </button>
+            </button>}
           </div>
         </section>
 

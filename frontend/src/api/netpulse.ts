@@ -6,6 +6,7 @@ import type {
   DeviceSummary,
   DeviceType,
 } from '../types'
+import { apiError, apiRequest } from './client'
 
 const DEVICE_TYPES: DeviceType[] = ['router', 'switch', 'server']
 const DEVICE_STATUSES: DeviceStatus[] = ['online', 'offline']
@@ -108,24 +109,8 @@ function parseDeviceAnalytics(value: unknown): DeviceAnalytics {
   return value as unknown as DeviceAnalytics
 }
 
-async function responseError(response: Response): Promise<string> {
-  const body: unknown = await response.json().catch(() => null)
-  if (!isRecord(body) || !('detail' in body)) {
-    return `Request failed with HTTP ${response.status}.`
-  }
-
-  if (typeof body.detail === 'string') return body.detail
-  if (Array.isArray(body.detail)) {
-    return body.detail
-      .map((item: unknown) => isRecord(item) && 'msg' in item ? String(item.msg) : '')
-      .filter(Boolean)
-      .join(' ')
-  }
-  return `Request failed with HTTP ${response.status}.`
-}
-
 async function jsonResponse(response: Response): Promise<unknown> {
-  if (!response.ok) throw new Error(await responseError(response))
+  if (!response.ok) throw new Error(await apiError(response))
   return response.json()
 }
 
@@ -139,17 +124,17 @@ export async function getDevices(
   if (filters.type !== 'all') query.set('device_type', filters.type)
 
   const queryString = query.toString()
-  const response = await fetch(`/devices${queryString ? `?${queryString}` : ''}`, { signal })
+  const response = await apiRequest(`/devices${queryString ? `?${queryString}` : ''}`, { signal })
   return parseDevices(await jsonResponse(response))
 }
 
 export async function getDeviceSummary(signal: AbortSignal): Promise<DeviceSummary> {
-  const response = await fetch('/devices/summary', { signal })
+  const response = await apiRequest('/devices/summary', { signal })
   return parseDeviceSummary(await jsonResponse(response))
 }
 
 export async function getDeviceAnalytics(signal: AbortSignal): Promise<DeviceAnalytics> {
-  const response = await fetch('/analytics/devices', { signal })
+  const response = await apiRequest('/analytics/devices', { signal })
   return parseDeviceAnalytics(await jsonResponse(response))
 }
 
@@ -161,7 +146,7 @@ export async function createDevice(values: DeviceFormValues): Promise<void> {
     ip_address: values.ip_address.trim(),
     status: values.status,
   }
-  const response = await fetch('/devices', {
+  const response = await apiRequest('/devices', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -170,5 +155,12 @@ export async function createDevice(values: DeviceFormValues): Promise<void> {
   if (response.status === 409) {
     throw new Error('That device ID already exists. Use a unique UUID or leave the ID blank.')
   }
-  if (!response.ok) throw new Error(await responseError(response))
+  if (!response.ok) throw new Error(await apiError(response))
+}
+
+export async function updateDeviceStatus(deviceId: string, status: DeviceStatus): Promise<void> {
+  const response = await apiRequest(`/devices/${encodeURIComponent(deviceId)}/status`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }),
+  })
+  if (!response.ok) throw new Error(await apiError(response))
 }

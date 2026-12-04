@@ -1,0 +1,27 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}NetPulse{% endblock %}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{% static 'devices/style.css' %}">
+</head>
+<body>
+    <header class="topbar">
+        <div class="topbar-inner">
+            <a class="brand" href="{% url 'devices:dashboard' %}"><span class="brand-mark">N</span><span>NetPulse<small>NETWORK OPERATIONS</small></span></a>
+            <nav aria-label="Main navigation">
+                <a class="{% block overview_active %}{% endblock %}" href="{% url 'devices:dashboard' %}">Overview</a>
+                <a class="{% block inventory_active %}{% endblock %}" href="{% url 'devices:device_list' %}">Inventory</a>
+                <a href="{% url 'admin:index' %}">Admin</a>
+            </nav>
+        </div>
+    </header>
+    <main class="main">{% block content %}{% endblock %}</main>
+    <footer><div>NETPULSE <span> / </span> NETWORK INVENTORY</div><div>Device management console</div></footer>
+</body>
+</html>

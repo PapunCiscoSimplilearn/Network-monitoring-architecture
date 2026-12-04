@@ -5,18 +5,24 @@ import time
 import traceback
 from uuid import uuid4
 
-from fastapi import FastAPI, Request, status
+from fastapi import Depends, FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 import structlog
 from structlog.contextvars import bind_contextvars, clear_contextvars
 
 from app.db import models
+from app.auth import get_current_user
+from app.config import CORS_ORIGINS, get_jwt_secret
 from app.db.database import Base, engine
 from app.logging_config import configure_logging
 from app.routes.analytics import router as analytics_router
 from app.routes.alerts import router as alerts_router
 from app.routes.devices import router as devices_router
 from app.routes.health import router as health_router
+from app.routes.auth import router as auth_router
 from app.services.device_service import DeviceAlreadyExistsError, DeviceNotFoundError
 
 logger = structlog.get_logger("netpulse")
@@ -26,11 +32,16 @@ _REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 	configure_logging()
+	get_jwt_secret()
 	Base.metadata.create_all(bind=engine)
 	yield
 
 
 app = FastAPI(title="Network Monitoring API", lifespan=lifespan)
+app.add_middleware(
+	CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=False,
+	allow_methods=["GET", "POST", "PATCH"], allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+)
 
 
 @app.middleware("http")
@@ -51,6 +62,9 @@ async def request_context_middleware(request: Request, call_next):
 		response = await call_next(request)
 		status_code = response.status_code
 		response.headers["X-Request-ID"] = request_id
+		response.headers["X-Content-Type-Options"] = "nosniff"
+		response.headers["X-Frame-Options"] = "DENY"
+		response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
 		return response
 	except Exception as exc:
 		stack_trace = [
@@ -116,10 +130,21 @@ async def unexpected_exception_handler(
 ) -> PlainTextResponse:
 	response = PlainTextResponse("Internal Server Error", status_code=500)
 	response.headers["X-Request-ID"] = request.state.request_id
+	response.headers["X-Content-Type-Options"] = "nosniff"
+	response.headers["X-Frame-Options"] = "DENY"
+	response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
 	return response
 
 
-app.include_router(devices_router)
-app.include_router(alerts_router)
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+	if request.url.path == "/auth/login":
+		return JSONResponse(status_code=422, content={"detail": "Invalid login request"})
+	return await request_validation_exception_handler(request, exc)
+
+
+app.include_router(auth_router)
+app.include_router(devices_router, dependencies=[Depends(get_current_user)])
+app.include_router(alerts_router, dependencies=[Depends(get_current_user)])
 app.include_router(health_router)
-app.include_router(analytics_router)
+app.include_router(analytics_router, dependencies=[Depends(get_current_user)])
