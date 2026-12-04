@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from uuid import UUID
 
+import structlog
+
 from app.events import (
     DeviceCreated,
     DeviceDeleted,
@@ -19,13 +21,19 @@ from app.models import (
 )
 from app.repositories.contracts import DeviceRepository
 
+logger = structlog.get_logger("netpulse")
+
 
 class DeviceAlreadyExistsError(Exception):
-    pass
+    def __init__(self, device_id: UUID) -> None:
+        self.device_id = device_id
+        super().__init__(f"Device {device_id} already exists")
 
 
 class DeviceNotFoundError(Exception):
-    pass
+    def __init__(self, device_id: UUID) -> None:
+        self.device_id = device_id
+        super().__init__(f"Device {device_id} was not found")
 
 
 class DeviceService:
@@ -39,9 +47,10 @@ class DeviceService:
 
     def register(self, payload: DeviceCreate) -> DeviceResponse:
         if self._repository.get_device(payload.device_id) is not None:
-            raise DeviceAlreadyExistsError(f"Device {payload.device_id} already exists")
+            raise DeviceAlreadyExistsError(payload.device_id)
         device = self._repository.add_device(payload)
         self._events.publish(DeviceCreated(device))
+        logger.info("device_registered", device_id=str(device.device_id))
         return device
 
     def list(self) -> list[DeviceResponse]:
@@ -69,7 +78,7 @@ class DeviceService:
     def get(self, device_id: UUID) -> DeviceResponse:
         device = self._repository.get_device(device_id)
         if device is None:
-            raise DeviceNotFoundError(f"Device {device_id} was not found")
+            raise DeviceNotFoundError(device_id)
         return device
 
     def get_device(self, device_id: UUID) -> DeviceResponse:
@@ -81,9 +90,16 @@ class DeviceService:
         previous = self.get(device_id)
         device = self._repository.update_status(device_id, payload)
         if device is None:
-            raise DeviceNotFoundError(f"Device {device_id} was not found")
+            raise DeviceNotFoundError(device_id)
+        logger.info(
+            "device_status_changed",
+            device_id=str(device_id),
+            previous_status=previous.status,
+            status=device.status,
+        )
         if previous.status == "online" and device.status == "offline":
             create_offline_alert(self._repository, device_id)
+            logger.info("offline_alert_created", device_id=str(device_id))
         self._events.publish(DeviceUpdated(device))
         return device
 

@@ -143,6 +143,16 @@ Device names must contain 1 to 120 characters. Device types are `router`, `switc
 
 An alert is recorded when a device changes from `online` to `offline`. Registering a device as offline or repeatedly setting an already offline device to offline does not create an alert. The API records submitted status changes; it does not actively poll network devices. There is currently no public delete endpoint.
 
+## Hands-on 4: Structured Logging and Request Tracing
+
+Start the API with `python -m uvicorn app.main:app --reload`. Application events are emitted as one JSON object per line; Uvicorn startup and access messages remain in Uvicorn's normal format. Events include `event`, `level`, and an ISO-8601 `timestamp`. HTTP requests also include a `request_id`, and responses return the same value in the `X-Request-ID` header. Safe client IDs containing 1-64 letters, numbers, underscores, or hyphens are accepted; missing or invalid values are replaced with a generated ID.
+
+`request_id` correlates activity from one HTTP request. `device_id` identifies a persisted NetPulse device and can appear across many requests. Registration, status changes, and offline-alert creation are logged with the device ID; request completion includes the method, route path, HTTP status, and elapsed milliseconds. Domain 404/409 errors produce a warning, and unexpected failures produce an error with the exception type and stack frames.
+
+INFO is used for successful business events and request completion, WARNING for handled domain errors, and ERROR for unexpected exceptions. Do not log request bodies, credentials, personal data, raw exception messages, or nested sensitive structures. The logging processor masks exact top-level fields named `password`, `token`, `api_key`, `authorization`, or `secret`, case-insensitively; this is only a last-resort safety net, not permission to log sensitive data.
+
+The API retains synchronous SQLAlchemy operations. The async probe still performs a synchronous lookup before awaiting its simulation, so that database work can briefly block the ASGI event loop; production async workloads should move blocking work to a worker thread or use async SQLAlchemy.
+
 ## Example Workflow
 
 With the server running on its default port, register a device:
