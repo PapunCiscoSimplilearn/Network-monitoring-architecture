@@ -2,6 +2,14 @@
 
 React + TypeScript + Vite dashboard for the NetPulse FastAPI device inventory.
 
+## Project Structure
+
+- `src/App.tsx`: dashboard state and component composition.
+- `src/components/`: dashboard header, inventory, summary, analytics, and registration dialog.
+- `src/api/netpulse.ts`: API requests and response validation.
+- `src/types.ts`: shared device, analytics, and form types.
+- `src/App.css` and `src/index.css`: dashboard and global styles.
+
 Start the backend from the repository root in another terminal:
 
 ```bash
