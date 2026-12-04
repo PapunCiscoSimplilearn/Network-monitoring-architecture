@@ -1,4 +1,5 @@
 from collections.abc import Generator
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends
@@ -10,8 +11,9 @@ class Base(DeclarativeBase):
     pass
 
 
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
 engine = create_engine(
-    "sqlite:///./netpulse.db",
+    f"sqlite:///{BACKEND_ROOT / 'netpulse.db'}",
     connect_args={"check_same_thread": False},
 )
 SessionLocal = sessionmaker(

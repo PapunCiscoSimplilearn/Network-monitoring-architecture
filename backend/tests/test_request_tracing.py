@@ -182,6 +182,53 @@ def test_device_workflow_correlates_events_and_creates_one_alert(client, log_out
     )
 
 
+def test_device_list_filters_pagination_and_validation(client) -> None:
+    devices = [
+        {
+            "device_id": str(UUID(int=3)),
+            "name": "Office Switch",
+            "device_type": "switch",
+            "ip_address": "192.0.2.53",
+            "status": "online",
+        },
+        {
+            "device_id": str(UUID(int=1)),
+            "name": "Cisco-Core-Router-01",
+            "device_type": "router",
+            "ip_address": "192.0.2.51",
+            "status": "online",
+        },
+        {
+            "device_id": str(UUID(int=2)),
+            "name": "Branch Server",
+            "device_type": "server",
+            "ip_address": "192.0.2.52",
+            "status": "offline",
+        },
+    ]
+    for device in devices:
+        assert client.post("/devices", json=device).status_code == 201
+
+    assert len(client.get("/devices").json()) == 3
+    offline = client.get("/devices", params={"status": "offline"}).json()
+    assert [device["name"] for device in offline] == ["Branch Server"]
+    routers = client.get("/devices", params={"device_type": "router"}).json()
+    assert [device["name"] for device in routers] == ["Cisco-Core-Router-01"]
+    matches = client.get("/devices", params={"search": "Cisco"}).json()
+    assert [device["name"] for device in matches] == ["Cisco-Core-Router-01"]
+
+    page = client.get("/devices", params={"limit": 1, "offset": 1}).json()
+    assert [device["device_id"] for device in page] == [str(UUID(int=2))]
+    default_page = client.get("/devices", params={"offset": 1}).json()
+    assert [device["device_id"] for device in default_page] == [
+        str(UUID(int=2)),
+        str(UUID(int=3)),
+    ]
+
+    for params in ({"limit": 0}, {"limit": 101}, {"offset": -1}):
+        assert client.get("/devices", params=params).status_code == 422
+
+
 def test_domain_errors_keep_status_and_log_one_safe_warning(client, log_output) -> None:
     missing_id = UUID(int=0)
     response = client.get(

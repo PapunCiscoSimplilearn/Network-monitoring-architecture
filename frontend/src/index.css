@@ -1,0 +1,59 @@
+@import '@fontsource/ibm-plex-sans/latin-400.css';
+@import '@fontsource/ibm-plex-sans/latin-500.css';
+@import '@fontsource/ibm-plex-sans/latin-600.css';
+@import '@fontsource/space-grotesk/latin-500.css';
+@import '@fontsource/space-grotesk/latin-600.css';
+
+:root {
+  font-family: 'IBM Plex Sans', sans-serif;
+  color: #20342f;
+  background: #f1f5f2;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-optical-sizing: auto;
+  font-weight: 400;
+
+  --ink: #20342f;
+  --muted: #72817a;
+  --line: #dce5df;
+  --surface: #ffffff;
+  --canvas: #f1f5f2;
+  --forest: #183c35;
+  --green: #237b61;
+  --green-soft: #e8f4ec;
+  --lime: #b7d96c;
+  --amber: #c66b3d;
+  --amber-soft: #fff1e9;
+  --mono: 'IBM Plex Mono', 'SFMono-Regular', Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  min-width: 360px;
+  min-height: 100vh;
+  margin: 0;
+  background-color: var(--canvas);
+  background-image: linear-gradient(rgba(24, 60, 53, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(24, 60, 53, 0.025) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
+button,
+table {
+  font: inherit;
+}
+
+button:focus-visible {
+  outline: 3px solid #e4a344;
+  outline-offset: 3px;
+}
+
+::selection {
+  color: #102a24;
+  background: #d9eaa8;
+}

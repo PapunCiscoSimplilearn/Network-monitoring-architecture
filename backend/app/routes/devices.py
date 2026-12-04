@@ -1,6 +1,7 @@
 from uuid import UUID
+from typing import Literal
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Query, status
 import structlog
 
 from app.dependencies import DeviceServiceDependency
@@ -32,8 +33,21 @@ def create_device(
 @router.get("", response_model=list[DeviceResponse])
 def list_devices(
     service: DeviceServiceDependency,
+    status_filter: Literal["online", "offline"] | None = Query(
+        default=None, alias="status"
+    ),
+    device_type: Literal["router", "switch", "server"] | None = None,
+    search: str | None = None,
+    limit: int | None = Query(default=None, ge=1, le=100),
+    offset: int | None = Query(default=None, ge=0),
 ) -> list[DeviceResponse]:
-    return service.list()
+    return service.list(
+        status=status_filter,
+        device_type=device_type,
+        search=search,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/summary", response_model=DeviceSummaryResponse)
