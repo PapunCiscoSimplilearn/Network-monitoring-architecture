@@ -328,3 +328,44 @@ def test_sensitive_fields_are_redacted_in_json_logs(log_output) -> None:
     record = next(event for event in records if event.get("event") == "redaction_demo")
     assert record["token"] == "***"
     assert record["device_id"] == "RTR-TEST"
+
+
+def test_device_analytics_endpoint_returns_repeated_alerts_and_request_id(client) -> None:
+    device_id = UUID("7b9389e2-7f2e-4331-89b1-02387846e7a1")
+    payload = {
+        "device_id": str(device_id),
+        "name": "Analytics Router",
+        "device_type": "router",
+        "ip_address": "192.0.2.180",
+        "status": "online",
+    }
+    assert client.post("/devices", json=payload).status_code == 201
+    assert client.patch(
+        f"/devices/{device_id}/status", json={"status": "offline"}
+    ).status_code == 200
+    assert client.patch(
+        f"/devices/{device_id}/status", json={"status": "online"}
+    ).status_code == 200
+    assert client.patch(
+        f"/devices/{device_id}/status", json={"status": "offline"}
+    ).status_code == 200
+
+    response = client.get(
+        "/analytics/devices", headers={"X-Request-ID": "analytics-check"}
+    )
+
+    assert response.status_code == 200
+    assert response.headers["X-Request-ID"] == "analytics-check"
+    analytics = response.json()
+    assert analytics["total_devices"] == 1
+    assert analytics["offline_count"] == 1
+    assert analytics["total_alerts"] == 2
+    assert analytics["repeated_alert_devices"] == [
+        {
+            "device_id": str(device_id),
+            "device_name": "Analytics Router",
+            "alert_count": 2,
+        }
+    ]
+    assert len(analytics["latest_alerts"]) == 1
+    assert analytics["latest_alerts"][0]["device_name"] == "Analytics Router"

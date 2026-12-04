@@ -194,6 +194,30 @@ Search, status, and device-type controls send query parameters to the API and ca
 
 ![NetPulse dashboard showing the successfully registered Chennai-Edge-Router](images/Capstone-Hands-on-6-output/device_registration.png)
 
+## Hands-on 7: Advanced SQLite Analytics
+
+`GET /analytics/devices` is a read-only analytics endpoint. It returns device totals, online/offline counts by type, alert totals, alert counts for every device (including zero-alert devices), repeated-alert devices, and the latest alert for each of up to five devices. The dashboard reads these values from the API and leaves the Hands-on 6 registration, filtering, and inventory workflows intact.
+
+The actual SQLite tables are `devices` (`device_id`, `name`, `device_type`, `ip_address`, `status`) and `alerts` (`id`, `device_id`, `message`, `timestamp`). `alerts.device_id` is not declared as a database foreign key, so analytics associates the tables explicitly. SQLAlchemy uses conditional `COUNT`/aggregation and `GROUP BY`, an inner join with `HAVING` for repeated alerts, a left outer join for devices without alerts, and a `ROW_NUMBER()` latest-alert subquery ordered by timestamp and alert ID.
+
+On the current 20-device, 8-alert database, `EXPLAIN QUERY PLAN` showed table scans for aggregates, the existing device primary-key index for joins, and temporary B-trees for grouping and ordering. No additional index was justified at this data size. The current dashboard snapshot shows 20 total devices (12 online, 8 offline), 8 alerts, and one repeated-alert device; counts vary with local data.
+
+From `backend/`, seed four clearly marked demo alerts with an automatic SQLite backup before the write:
+
+```bash
+python -m scripts.seed_demo_alerts
+```
+
+Rerunning the command is idempotent. Cleanup also takes a backup and removes only messages beginning with `[DEMO:H7:`:
+
+```bash
+python -m scripts.seed_demo_alerts --cleanup
+```
+
+The [live `GET /analytics/devices` response](images/Capstone-Hands-on-7-output/analytics_response.json) and dashboard screenshot are in `images/Capstone-Hands-on-7-output/`.
+
+![NetPulse analytics dashboard with device distribution, repeated alert, and latest alerts](images/Capstone-Hands-on-7-output/dashboard_analytics.png)
+
 ## Example Workflow
 
 With the server running on its default port, register a device:
@@ -223,13 +247,13 @@ The response contains the device UUID, an offline message, and a UTC timestamp. 
 ## Architecture
 
 - `backend/app/main.py` creates the FastAPI application and registers its routes.
-- `backend/app/routes/` defines HTTP endpoints for devices, alerts, and health.
+- `backend/app/routes/` defines HTTP endpoints for devices, alerts, health, and analytics.
 - `backend/app/models.py` defines and validates request and response models.
 - `backend/app/services/device_service.py` implements device operations and alert creation.
 - `backend/app/repositories/` defines the repository contract, SQLite implementation, and in-memory test implementation.
 - `backend/app/events.py` defines and publishes device events.
 - `backend/scripts/seed_devices.py` adds the repeatable 15-device demo dataset.
-- `backend/tests/` contains isolated API, service, repository, tracing, and seed tests.
+- `backend/tests/` contains isolated API, service, repository, analytics, tracing, and seed tests.
 - `frontend/src/` contains the API-backed React dashboard.
 
 ## Tests

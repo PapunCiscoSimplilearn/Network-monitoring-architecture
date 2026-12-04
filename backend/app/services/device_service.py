@@ -15,6 +15,7 @@ from app.events import (
 from app.models import (
     AlertResponse,
     DeviceCreate,
+    DeviceAnalyticsResponse,
     DeviceResponse,
     DeviceSummaryResponse,
     StatusUpdate,
@@ -112,6 +113,9 @@ class DeviceService:
 
     def list_alerts(self) -> list[AlertResponse]:
         return self._repository.list_alerts()
+
+    def get_device_analytics(self) -> DeviceAnalyticsResponse:
+        return self._repository.get_device_analytics()
 
     def get(self, device_id: UUID) -> DeviceResponse:
         device = self._repository.get_device(device_id)

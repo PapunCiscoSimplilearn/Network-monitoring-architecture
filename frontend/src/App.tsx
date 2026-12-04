@@ -32,6 +32,37 @@ interface DeviceSummary {
   offline_count: number
 }
 
+interface DeviceTypeAnalytics {
+  device_type: DeviceType
+  online_count: number
+  offline_count: number
+}
+
+interface DeviceAlertAnalytics {
+  device_id: string
+  device_name: string
+  alert_count: number
+}
+
+interface LatestAlertAnalytics {
+  alert_id: number
+  device_id: string
+  device_name: string | null
+  message: string
+  timestamp: string
+}
+
+interface DeviceAnalytics {
+  total_devices: number
+  online_count: number
+  offline_count: number
+  device_type_counts: DeviceTypeAnalytics[]
+  total_alerts: number
+  alert_counts_per_device: DeviceAlertAnalytics[]
+  repeated_alert_devices: DeviceAlertAnalytics[]
+  latest_alerts: LatestAlertAnalytics[]
+}
+
 interface DeviceFormValues {
   device_id: string
   name: string
@@ -100,6 +131,53 @@ function parseDeviceSummary(value: unknown): DeviceSummary {
   }
 }
 
+function parseDeviceAnalytics(value: unknown): DeviceAnalytics {
+  if (typeof value !== 'object' || value === null) {
+    throw new Error('The analytics API returned an invalid response.')
+  }
+
+  const record = value as Record<string, unknown>
+  const validNumber = (field: unknown) => typeof field === 'number' && Number.isFinite(field)
+  const validDeviceTypeAnalytics = (item: unknown): item is DeviceTypeAnalytics => {
+    if (typeof item !== 'object' || item === null) return false
+    const row = item as Record<string, unknown>
+    return ['router', 'switch', 'server'].includes(String(row.device_type)) &&
+      validNumber(row.online_count) && validNumber(row.offline_count)
+  }
+  const validDeviceAlert = (item: unknown): item is DeviceAlertAnalytics => {
+    if (typeof item !== 'object' || item === null) return false
+    const row = item as Record<string, unknown>
+    return typeof row.device_id === 'string' && typeof row.device_name === 'string' &&
+      validNumber(row.alert_count)
+  }
+  const validLatestAlert = (item: unknown): item is LatestAlertAnalytics => {
+    if (typeof item !== 'object' || item === null) return false
+    const row = item as Record<string, unknown>
+    return validNumber(row.alert_id) && typeof row.device_id === 'string' &&
+      (typeof row.device_name === 'string' || row.device_name === null) &&
+      typeof row.message === 'string' && typeof row.timestamp === 'string'
+  }
+
+  if (
+    !validNumber(record.total_devices) ||
+    !validNumber(record.online_count) ||
+    !validNumber(record.offline_count) ||
+    !validNumber(record.total_alerts) ||
+    !Array.isArray(record.device_type_counts) ||
+    !record.device_type_counts.every(validDeviceTypeAnalytics) ||
+    !Array.isArray(record.alert_counts_per_device) ||
+    !record.alert_counts_per_device.every(validDeviceAlert) ||
+    !Array.isArray(record.repeated_alert_devices) ||
+    !record.repeated_alert_devices.every(validDeviceAlert) ||
+    !Array.isArray(record.latest_alerts) ||
+    !record.latest_alerts.every(validLatestAlert)
+  ) {
+    throw new Error('The analytics API returned an invalid response.')
+  }
+
+  return value as DeviceAnalytics
+}
+
 async function responseError(response: Response): Promise<string> {
   const body: unknown = await response.json().catch(() => null)
   if (typeof body !== 'object' || body === null || !('detail' in body)) {
@@ -123,6 +201,9 @@ async function responseError(response: Response): Promise<string> {
 function App() {
   const [devices, setDevices] = useState<Device[]>([])
   const [summary, setSummary] = useState<DeviceSummary | null>(null)
+  const [analytics, setAnalytics] = useState<DeviceAnalytics | null>(null)
+  const [analyticsState, setAnalyticsState] = useState<LoadState>('loading')
+  const [analyticsError, setAnalyticsError] = useState('')
   const [loadState, setLoadState] = useState<LoadState>('loading')
   const [errorMessage, setErrorMessage] = useState('')
   const [summaryError, setSummaryError] = useState('')
@@ -188,6 +269,28 @@ function App() {
     }
 
     void loadSummary()
+    return () => controller.abort()
+  }, [refreshKey])
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    async function loadAnalytics() {
+      setAnalyticsState('loading')
+      setAnalyticsError('')
+      try {
+        const response = await fetch('/analytics/devices', { signal: controller.signal })
+        if (!response.ok) throw new Error(await responseError(response))
+        setAnalytics(parseDeviceAnalytics(await response.json()))
+        setAnalyticsState('ready')
+      } catch (error) {
+        if (controller.signal.aborted) return
+        setAnalyticsError(error instanceof Error ? error.message : 'Unable to load device analytics.')
+        setAnalyticsState('error')
+      }
+    }
+
+    void loadAnalytics()
     return () => controller.abort()
   }, [refreshKey])
 
@@ -357,6 +460,146 @@ function App() {
             </strong>
             <span className="summary-caption">Reported offline</span>
           </article>
+        </section>
+
+        <section className="analytics-grid" aria-label="Device and alert analytics">
+          <section className="analytics-panel" aria-labelledby="device-analytics-title">
+            <div className="analytics-heading">
+              <div>
+                <p className="eyebrow">INVENTORY HEALTH</p>
+                <h2 id="device-analytics-title">Device analytics</h2>
+              </div>
+              <span className="analytics-source">SQL aggregates</span>
+            </div>
+            {analyticsState === 'loading' && !analytics ? (
+              <div className="analytics-state" role="status">Loading device analytics…</div>
+            ) : analyticsState === 'error' ? (
+              <div className="analytics-state analytics-state--error" role="alert">
+                <span>{analyticsError}</span>
+                <button className="retry-button" type="button" onClick={() => setRefreshKey((key) => key + 1)}>
+                  Retry
+                </button>
+              </div>
+            ) : analytics ? (
+              <div className="device-chart">
+                <div className="chart-legend" aria-label="Chart legend">
+                  <span><i className="legend-dot legend-dot--online" />Online</span>
+                  <span><i className="legend-dot legend-dot--offline" />Offline</span>
+                </div>
+                {analytics.device_type_counts.map((item) => {
+                  const total = item.online_count + item.offline_count
+                  const onlineWidth = total ? (item.online_count / total) * 100 : 0
+                  const offlineWidth = total ? (item.offline_count / total) * 100 : 0
+                  return (
+                    <div className="device-chart-row" key={item.device_type}>
+                      <div className="device-chart-label">
+                        <strong>{item.device_type}</strong>
+                        <span>{numberFormat.format(total)} devices</span>
+                      </div>
+                      <div
+                        className="stacked-bar"
+                        role="img"
+                        aria-label={`${item.device_type}: ${item.online_count} online, ${item.offline_count} offline`}
+                      >
+                        <span className="stacked-bar__online" style={{ width: `${onlineWidth}%` }} />
+                        <span className="stacked-bar__offline" style={{ width: `${offlineWidth}%` }} />
+                      </div>
+                      <div className="device-chart-counts">
+                        <span>{item.online_count} online</span>
+                        <span>{item.offline_count} offline</span>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            ) : (
+              <div className="analytics-state">No device analytics available.</div>
+            )}
+          </section>
+
+          <section className="analytics-panel" aria-labelledby="alert-analytics-title">
+            <div className="analytics-heading">
+              <div>
+                <p className="eyebrow">EVENT REVIEW</p>
+                <h2 id="alert-analytics-title">Alert analytics</h2>
+              </div>
+              <span className="analytics-source">Recent signals</span>
+            </div>
+            {analyticsState === 'loading' && !analytics ? (
+              <div className="analytics-state" role="status">Loading alert analytics…</div>
+            ) : analyticsState === 'error' ? (
+              <div className="analytics-state analytics-state--error" role="alert">
+                <span>{analyticsError}</span>
+                <button className="retry-button" type="button" onClick={() => setRefreshKey((key) => key + 1)}>
+                  Retry
+                </button>
+              </div>
+            ) : analytics ? (
+              <div className="alert-analytics-body">
+                <div className="alert-metrics">
+                  <div>
+                    <span>Total alerts</span>
+                    <strong>{numberFormat.format(analytics.total_alerts)}</strong>
+                  </div>
+                  <div>
+                    <span>Repeated-alert devices</span>
+                    <strong>{numberFormat.format(analytics.repeated_alert_devices.length)}</strong>
+                  </div>
+                </div>
+                <div className="alert-detail-grid">
+                  <section aria-labelledby="repeated-alerts-title">
+                    <div className="mini-section-heading">
+                      <h3 id="repeated-alerts-title">Repeated alerts</h3>
+                      <span>More than one event</span>
+                    </div>
+                    {analytics.repeated_alert_devices.length ? (
+                      <div className="repeated-alert-list">
+                        {analytics.repeated_alert_devices.map((item) => (
+                          <div className="repeated-alert-row" key={item.device_id}>
+                            <div>
+                              <strong>{item.device_name}</strong>
+                              <span>{item.device_id}</span>
+                            </div>
+                            <b>{item.alert_count}</b>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="analytics-empty">No repeated-alert devices.</p>
+                    )}
+                  </section>
+                  <section aria-labelledby="latest-alerts-title">
+                    <div className="mini-section-heading">
+                      <h3 id="latest-alerts-title">Latest alerts</h3>
+                      <span>Newest per device</span>
+                    </div>
+                    {analytics.latest_alerts.length ? (
+                      <ol className="latest-alert-list">
+                        {analytics.latest_alerts.map((item) => (
+                          <li key={item.alert_id}>
+                            <div className="latest-alert-topline">
+                              <strong>{item.device_name ?? 'Unknown device'}</strong>
+                              <time dateTime={item.timestamp}>
+                                {new Intl.DateTimeFormat(undefined, {
+                                  dateStyle: 'medium',
+                                  timeStyle: 'short',
+                                }).format(new Date(item.timestamp))}
+                              </time>
+                            </div>
+                            <p>{item.message}</p>
+                          </li>
+                        ))}
+                      </ol>
+                    ) : (
+                      <p className="analytics-empty">No alert records yet.</p>
+                    )}
+                  </section>
+                </div>
+              </div>
+            ) : (
+              <div className="analytics-state">No alert analytics available.</div>
+            )}
+          </section>
         </section>
 
         <section className="inventory-section" aria-labelledby="inventory-title">

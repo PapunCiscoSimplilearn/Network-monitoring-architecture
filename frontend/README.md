@@ -17,6 +17,8 @@ npm run build
 npm run dev
 ```
 
-Vite proxies `/devices`, `/alerts`, and `/health` to `http://127.0.0.1:8000`. The dashboard fetches persisted data from the API; it does not contain sample device data. Use **Add Device** to register a device through `POST /devices`. Search, status, and device-type filters are sent to `GET /devices`; the summary cards remain based on the full inventory from `GET /devices/summary`.
+Vite proxies `/devices`, `/alerts`, `/health`, and `/analytics` to `http://127.0.0.1:8000`. The dashboard fetches persisted data from the API; it does not contain sample device data. Use **Add Device** to register a device through `POST /devices`. Search, status, and device-type filters are sent to `GET /devices`; the summary cards remain based on the full inventory from `GET /devices/summary`.
 
 Device ID is optional because the API generates a UUID when it is omitted. Device names are required, device types are `router`, `switch`, or `server`, and addresses must be IPv4. The dashboard does not include pagination or status editing.
+
+Device and alert analytics are loaded from `GET /analytics/devices`, including grouped type/status counts, total alerts, repeated-alert devices, and latest alerts. Analytics values are not hardcoded in React.
