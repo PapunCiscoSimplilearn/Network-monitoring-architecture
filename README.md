@@ -184,6 +184,16 @@ The dashboard fetches the persisted device inventory from FastAPI and calculates
 
 The `backend/` directory contains the FastAPI application, tests, examples, seed script, Python requirements, virtual environment, pytest config, and SQLite database. The `frontend/` directory contains the React + TypeScript + Vite dashboard. Run `python -m pytest -q` from `backend/`.
 
+## Hands-on 6: Device Management
+
+The dashboard supports registering devices through `POST /devices` and searching/filtering the inventory through `GET /devices`. Device IDs are optional; when omitted, the API generates a UUID. Names are required, device types are `router`, `switch`, or `server`, addresses must be IPv4, and status defaults to `online`. Duplicate IDs return HTTP 409 and invalid input returns HTTP 422.
+
+Search, status, and device-type controls send query parameters to the API and can be combined. The summary cards continue to use the full-inventory response from `GET /devices/summary`, regardless of active filters. No pagination controls or device status editing are provided in this dashboard level.
+
+![NetPulse Add Device form showing device name, optional UUID, type, status, and IPv4 fields](images/Capstone-Hands-on-6-output/add_device_form.png)
+
+![NetPulse dashboard showing the successfully registered Chennai-Edge-Router](images/Capstone-Hands-on-6-output/device_registration.png)
+
 ## Example Workflow
 
 With the server running on its default port, register a device:

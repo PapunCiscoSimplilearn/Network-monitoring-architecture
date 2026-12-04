@@ -1,11 +1,15 @@
-import { useEffect, useState } from 'react'
+import { type FormEvent, useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   Activity,
   AlertCircle,
   Network,
+  Plus,
   RefreshCw,
+  Search,
   Wifi,
   WifiOff,
+  X,
 } from 'lucide-react'
 import './App.css'
 
@@ -21,6 +25,28 @@ interface Device {
 }
 
 type LoadState = 'loading' | 'ready' | 'error'
+
+interface DeviceSummary {
+  total_devices: number
+  online_count: number
+  offline_count: number
+}
+
+interface DeviceFormValues {
+  device_id: string
+  name: string
+  device_type: DeviceType
+  ip_address: string
+  status: DeviceStatus
+}
+
+const emptyDeviceForm: DeviceFormValues = {
+  device_id: '',
+  name: '',
+  device_type: 'router',
+  ip_address: '',
+  status: 'online',
+}
 
 function parseDevices(value: unknown): Device[] {
   if (!Array.isArray(value)) {
@@ -55,23 +81,79 @@ function parseDevices(value: unknown): Device[] {
   })
 }
 
+function parseDeviceSummary(value: unknown): DeviceSummary {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    typeof (value as Record<string, unknown>).total_devices !== 'number' ||
+    typeof (value as Record<string, unknown>).online_count !== 'number' ||
+    typeof (value as Record<string, unknown>).offline_count !== 'number'
+  ) {
+    throw new Error('The summary API returned an invalid response.')
+  }
+
+  const record = value as Record<string, number>
+  return {
+    total_devices: record.total_devices,
+    online_count: record.online_count,
+    offline_count: record.offline_count,
+  }
+}
+
+async function responseError(response: Response): Promise<string> {
+  const body: unknown = await response.json().catch(() => null)
+  if (typeof body !== 'object' || body === null || !('detail' in body)) {
+    return `Request failed with HTTP ${response.status}.`
+  }
+
+  const detail = body.detail
+  if (typeof detail === 'string') return detail
+  if (Array.isArray(detail)) {
+    return detail
+      .map((item: unknown) => {
+        if (typeof item !== 'object' || item === null || !('msg' in item)) return ''
+        return String(item.msg)
+      })
+      .filter(Boolean)
+      .join(' ')
+  }
+  return `Request failed with HTTP ${response.status}.`
+}
+
 function App() {
   const [devices, setDevices] = useState<Device[]>([])
+  const [summary, setSummary] = useState<DeviceSummary | null>(null)
   const [loadState, setLoadState] = useState<LoadState>('loading')
   const [errorMessage, setErrorMessage] = useState('')
+  const [summaryError, setSummaryError] = useState('')
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState<DeviceStatus | 'all'>('all')
+  const [typeFilter, setTypeFilter] = useState<DeviceType | 'all'>('all')
+  const [isAddFormOpen, setIsAddFormOpen] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [formError, setFormError] = useState('')
+  const [successMessage, setSuccessMessage] = useState('')
+  const [formValues, setFormValues] = useState<DeviceFormValues>(emptyDeviceForm)
 
   useEffect(() => {
     const controller = new AbortController()
+    const query = new URLSearchParams()
+    if (search.trim()) query.set('search', search.trim())
+    if (statusFilter !== 'all') query.set('status', statusFilter)
+    if (typeFilter !== 'all') query.set('device_type', typeFilter)
+    const queryString = query.toString()
 
     async function loadDevices() {
       setLoadState('loading')
       setErrorMessage('')
       try {
-        const response = await fetch('/devices', { signal: controller.signal })
+        const response = await fetch(`/devices${queryString ? `?${queryString}` : ''}`, {
+          signal: controller.signal,
+        })
         if (!response.ok) {
-          throw new Error(`Device request failed with HTTP ${response.status}.`)
+          throw new Error(await responseError(response))
         }
         const data = parseDevices(await response.json())
         setDevices(data)
@@ -88,10 +170,76 @@ function App() {
 
     void loadDevices()
     return () => controller.abort()
+  }, [refreshKey, search, statusFilter, typeFilter])
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    async function loadSummary() {
+      setSummaryError('')
+      try {
+        const response = await fetch('/devices/summary', { signal: controller.signal })
+        if (!response.ok) throw new Error(`Summary request failed with HTTP ${response.status}.`)
+        setSummary(parseDeviceSummary(await response.json()))
+      } catch (error) {
+        if (controller.signal.aborted) return
+        setSummaryError(error instanceof Error ? error.message : 'Unable to load device summary.')
+      }
+    }
+
+    void loadSummary()
+    return () => controller.abort()
   }, [refreshKey])
 
-  const onlineCount = devices.filter((device) => device.status === 'online').length
-  const offlineCount = devices.filter((device) => device.status === 'offline').length
+  async function handleAddDevice(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setIsSubmitting(true)
+    setFormError('')
+    setSuccessMessage('')
+
+    const payload = {
+      ...(formValues.device_id.trim() ? { device_id: formValues.device_id.trim() } : {}),
+      name: formValues.name.trim(),
+      device_type: formValues.device_type,
+      ip_address: formValues.ip_address.trim(),
+      status: formValues.status,
+    }
+
+    try {
+      const response = await fetch('/devices', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      if (!response.ok) {
+        const detail = await responseError(response)
+        throw new Error(response.status === 409
+          ? 'That device ID already exists. Use a unique UUID or leave the ID blank.'
+          : detail)
+      }
+
+      setFormValues(emptyDeviceForm)
+      setIsAddFormOpen(false)
+      setSuccessMessage(`${formValues.name.trim()} was added to the inventory.`)
+      setRefreshKey((key) => key + 1)
+    } catch (error) {
+      setFormError(error instanceof TypeError
+        ? 'Could not reach the API. Confirm the FastAPI server is running.'
+        : error instanceof Error
+          ? error.message
+          : 'Unable to add this device.')
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const hasActiveFilters = Boolean(search.trim()) || statusFilter !== 'all' || typeFilter !== 'all'
+  const apiUnavailable = loadState === 'error' || Boolean(summaryError)
+  const apiState = loadState === 'loading' && devices.length === 0
+    ? 'loading'
+    : apiUnavailable
+      ? 'error'
+      : 'ready'
   const numberFormat = new Intl.NumberFormat()
   const updatedLabel = lastUpdated
     ? new Intl.DateTimeFormat(undefined, {
@@ -111,12 +259,12 @@ function App() {
           <span className="brand-divider" aria-hidden="true" />
           <span className="brand-section">Operations</span>
         </div>
-        <div className={`topbar-status topbar-status--${loadState}`} role="status" aria-live="polite">
+        <div className={`topbar-status topbar-status--${apiState}`} role="status" aria-live="polite">
           <span className="service-dot" aria-hidden="true" />
           <span>
-            {loadState === 'ready'
+            {apiState === 'ready'
               ? 'API connected'
-              : loadState === 'error'
+              : apiState === 'error'
                 ? 'API unavailable'
                 : 'Connecting to API'}
           </span>
@@ -132,28 +280,51 @@ function App() {
               Network assets and their current reported status.
             </p>
           </div>
-          <div className="sync-controls">
-            <div className="sync-state" aria-live="polite">
-              {loadState === 'loading' ? (
-                <><span className="sync-pulse" />Refreshing inventory</>
-              ) : updatedLabel ? (
-                <>Updated at <time>{updatedLabel}</time></>
-              ) : (
-                'Awaiting data'
-              )}
+          <div className="heading-actions">
+            <div className="sync-controls">
+              <div className="sync-state" aria-live="polite">
+                {loadState === 'loading' ? (
+                  <><span className="sync-pulse" />Refreshing inventory</>
+                ) : updatedLabel ? (
+                  <>Updated at <time>{updatedLabel}</time></>
+                ) : (
+                  'Awaiting data'
+                )}
+              </div>
+              <button
+                className="icon-button"
+                type="button"
+                title="Refresh inventory"
+                aria-label="Refresh inventory"
+                disabled={loadState === 'loading'}
+                onClick={() => setRefreshKey((key) => key + 1)}
+              >
+                <RefreshCw size={17} aria-hidden="true" />
+              </button>
             </div>
             <button
-              className="icon-button"
+              className="primary-button"
               type="button"
-              title="Refresh inventory"
-              aria-label="Refresh inventory"
-              disabled={loadState === 'loading'}
-              onClick={() => setRefreshKey((key) => key + 1)}
+              onClick={() => {
+                setFormError('')
+                setSuccessMessage('')
+                setIsAddFormOpen(true)
+              }}
             >
-              <RefreshCw size={17} aria-hidden="true" />
+              <Plus size={17} aria-hidden="true" />
+              Add Device
             </button>
           </div>
         </section>
+
+        {successMessage && (
+          <div className="success-banner" role="status" aria-live="polite">
+            {successMessage}
+            <button type="button" className="banner-close" aria-label="Dismiss message" onClick={() => setSuccessMessage('')}>
+              <X size={16} aria-hidden="true" />
+            </button>
+          </div>
+        )}
 
         <section className="summary-grid" aria-label="Device summary">
           <article className="summary-card summary-card--total">
@@ -162,7 +333,7 @@ function App() {
               <span className="summary-icon"><Activity size={18} aria-hidden="true" /></span>
             </div>
             <strong className="summary-value">
-              {loadState === 'loading' && devices.length === 0 ? '—' : numberFormat.format(devices.length)}
+              {!summary ? '—' : numberFormat.format(summary.total_devices)}
             </strong>
             <span className="summary-caption">Registered in NetPulse</span>
           </article>
@@ -172,7 +343,7 @@ function App() {
               <span className="summary-icon"><Wifi size={18} aria-hidden="true" /></span>
             </div>
             <strong className="summary-value">
-              {loadState === 'loading' && devices.length === 0 ? '—' : numberFormat.format(onlineCount)}
+              {!summary ? '—' : numberFormat.format(summary.online_count)}
             </strong>
             <span className="summary-caption">Reported online</span>
           </article>
@@ -182,7 +353,7 @@ function App() {
               <span className="summary-icon"><WifiOff size={18} aria-hidden="true" /></span>
             </div>
             <strong className="summary-value">
-              {loadState === 'loading' && devices.length === 0 ? '—' : numberFormat.format(offlineCount)}
+              {!summary ? '—' : numberFormat.format(summary.offline_count)}
             </strong>
             <span className="summary-caption">Reported offline</span>
           </article>
@@ -192,10 +363,57 @@ function App() {
           <div className="section-heading">
             <div>
               <h2 id="inventory-title">All devices</h2>
-              <p>{loadState === 'ready' ? `${numberFormat.format(devices.length)} records` : 'Device records'}</p>
+              <p>{loadState === 'ready'
+                ? `${numberFormat.format(devices.length)} ${hasActiveFilters ? 'matching ' : ''}records`
+                : 'Device records'}</p>
             </div>
             <span className="source-label"><span className="source-dot" />Live inventory</span>
           </div>
+
+          <div className="filter-toolbar">
+            <label className="search-control">
+              <Search size={17} aria-hidden="true" />
+              <span className="visually-hidden">Search devices</span>
+              <input
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search name, IP, or device ID"
+              />
+            </label>
+            <label className="filter-control">
+              <span>Status</span>
+              <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as DeviceStatus | 'all')}>
+                <option value="all">All statuses</option>
+                <option value="online">Online</option>
+                <option value="offline">Offline</option>
+              </select>
+            </label>
+            <label className="filter-control">
+              <span>Device type</span>
+              <select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value as DeviceType | 'all')}>
+                <option value="all">All types</option>
+                <option value="router">Router</option>
+                <option value="switch">Switch</option>
+                <option value="server">Server</option>
+              </select>
+            </label>
+            {hasActiveFilters && (
+              <button
+                className="clear-filters-button"
+                type="button"
+                onClick={() => {
+                  setSearch('')
+                  setStatusFilter('all')
+                  setTypeFilter('all')
+                }}
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
+
+          {summaryError && <p className="summary-error" role="status">Device totals could not be refreshed.</p>}
 
           {loadState === 'error' ? (
             <div className="state-panel state-panel--error" role="alert">
@@ -216,13 +434,22 @@ function App() {
                 <p>Connecting to the device service…</p>
               </div>
             </div>
-          ) : devices.length === 0 ? (
+          ) : loadState === 'ready' && devices.length === 0 ? (
             <div className="state-panel" role="status">
               <span className="state-icon"><Network size={21} aria-hidden="true" /></span>
               <div>
-                <h3>No devices registered</h3>
-                <p>The inventory is empty.</p>
+                <h3>{hasActiveFilters ? 'No matching devices' : 'No devices registered'}</h3>
+                <p>{hasActiveFilters ? 'Try another search or clear the selected filters.' : 'The inventory is empty.'}</p>
               </div>
+              {hasActiveFilters && (
+                <button className="retry-button" type="button" onClick={() => {
+                  setSearch('')
+                  setStatusFilter('all')
+                  setTypeFilter('all')
+                }}>
+                  Clear filters
+                </button>
+              )}
             </div>
           ) : (
             <div className="table-scroll">
@@ -258,7 +485,7 @@ function App() {
           )}
           <div className="table-footer">
             <span>Source: FastAPI device service</span>
-            <code>GET /devices</code>
+            <code>GET /devices{hasActiveFilters ? '?filters' : ''}</code>
           </div>
         </section>
       </main>
@@ -266,6 +493,96 @@ function App() {
         <span>NETPULSE OPERATIONS</span>
         <span>Device status reflects the latest reported state.</span>
       </footer>
+
+      {isAddFormOpen && createPortal(
+        <div
+          className="dialog-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !isSubmitting) setIsAddFormOpen(false)
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && !isSubmitting) setIsAddFormOpen(false)
+          }}
+        >
+          <section className="device-dialog" role="dialog" aria-modal="true" aria-labelledby="add-device-title">
+            <div className="dialog-heading">
+              <div>
+                <p className="eyebrow">DEVICE REGISTRATION</p>
+                <h2 id="add-device-title">Add a device</h2>
+              </div>
+              <button
+                className="icon-button"
+                type="button"
+                aria-label="Close form"
+                disabled={isSubmitting}
+                onClick={() => setIsAddFormOpen(false)}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+            <form className="device-form" onSubmit={handleAddDevice}>
+              <label>
+                Device name
+                <input
+                  autoFocus
+                  required
+                  maxLength={120}
+                  value={formValues.name}
+                  onChange={(event) => setFormValues({ ...formValues, name: event.target.value })}
+                  placeholder="Chennai-Edge-Router"
+                />
+              </label>
+              <label>
+                Device ID <span className="optional-label">Optional</span>
+                <input
+                  value={formValues.device_id}
+                  onChange={(event) => setFormValues({ ...formValues, device_id: event.target.value })}
+                  placeholder="Leave blank to generate a UUID"
+                />
+              </label>
+              <div className="form-row">
+                <label>
+                  Device type
+                  <select value={formValues.device_type} onChange={(event) => setFormValues({ ...formValues, device_type: event.target.value as DeviceType })}>
+                    <option value="router">Router</option>
+                    <option value="switch">Switch</option>
+                    <option value="server">Server</option>
+                  </select>
+                </label>
+                <label>
+                  Initial status
+                  <select value={formValues.status} onChange={(event) => setFormValues({ ...formValues, status: event.target.value as DeviceStatus })}>
+                    <option value="online">Online</option>
+                    <option value="offline">Offline</option>
+                  </select>
+                </label>
+              </div>
+              <label>
+                IPv4 address
+                <input
+                  required
+                  inputMode="decimal"
+                  pattern="^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])$"
+                  title="Enter a valid IPv4 address"
+                  value={formValues.ip_address}
+                  onChange={(event) => setFormValues({ ...formValues, ip_address: event.target.value })}
+                  placeholder="192.168.80.10"
+                />
+              </label>
+              {formError && <p className="form-error" role="alert">{formError}</p>}
+              <div className="form-actions">
+                <button className="secondary-button" type="button" disabled={isSubmitting} onClick={() => setIsAddFormOpen(false)}>
+                  Cancel
+                </button>
+                <button className="primary-button" type="submit" disabled={isSubmitting}>
+                  {isSubmitting ? 'Adding device…' : 'Add device'}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>,
+        document.body,
+      )}
     </div>
   )
 }
